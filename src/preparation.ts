@@ -9,15 +9,36 @@ import { SOURCE_CUBE_FACES, type CubeFaceName } from "./core.js";
  */
 const CUBE_PREPARATION_LEVEL = Symbol.for("foss-earth.equirectangular.cubePreparationLevel");
 
+/** Optional bulk port: an implementation may run in the calling worker. */
+export interface CubeRegionRequest {
+  source: LinearImage;
+  face: CubeFaceName;
+  faceSize: number;
+  samplesPerAxis: number;
+  warp: "gnomonic" | "equi-angular";
+  gutter: number;
+  originX: number;
+  originY: number;
+  regionSize: number;
+}
+export interface CubePreparationKernel {
+  renderEquirectRegion(request: CubeRegionRequest): LinearImage;
+}
+
 /**
  * One cube face of `size` texels from a supplied source sampler, in linear
  * light: each texel averages a supersampled grid read from the source plan supplied at the face texel's footprint at the face centre.
  */
-export function renderCubeFace(plan: ImageSamplingPlan, face: CubeFaceName, size: number): LinearImage {
+export function renderCubeFace(plan: ImageSamplingPlan, face: CubeFaceName, size: number, kernel?: CubePreparationKernel): LinearImage {
   const { f, r, t } = SOURCE_CUBE_FACES[face];
   const samples = plan.samplesPerAxis;
   if (!Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(samples) || samples < 1 || !Number.isFinite(plan.footprintRadians) || plan.footprintRadians < 0) throw new RangeError("Preparation requires a positive size/grid and nonnegative finite angular footprint.");
   const level = cubePreparationLevel(plan.source);
+  if (kernel) {
+    if (!level) throw new RangeError("A cube preparation kernel needs an equirectangular preparation level.");
+    return kernel.renderEquirectRegion({ source: level, face, faceSize: size, samplesPerAxis: samples,
+      warp: "gnomonic", gutter: 0, originX: 0, originY: 0, regionSize: size });
+  }
   if (level) return renderEquirectFace(level, f, r, t, size, samples);
   const data = new Float32Array(size * size * 3);
   const colour = [0, 0, 0];
